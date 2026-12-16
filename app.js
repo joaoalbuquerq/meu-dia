@@ -79,6 +79,37 @@
   const ICON_BELL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>';
   const ICON_X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
+  // ---------- Frases ----------
+  const QUOTES = [
+    'Um passo de cada vez ainda é avançar.',
+    'Comece pelo menor pedaço. O resto vem junto.',
+    'Foco não é fazer tudo, é fazer isto agora.',
+    'Descansar também faz parte do trabalho.',
+    'Pequenas vitórias somam um grande dia.',
+    'Você não precisa de vontade para começar, só de cinco minutos.',
+    'O dia de hoje é feito das escolhas da próxima hora.',
+    'Termine uma coisa antes de abrir outra.',
+    'Constância vence intensidade.',
+    'Respire. Uma tarefa por vez.',
+    'Progresso silencioso ainda é progresso.',
+    'Quanto mais simples o próximo passo, mais fácil começar.',
+    'Seu eu de amanhã agradece cada foco de hoje.',
+    'Desligue as distrações, não a vontade.',
+    'Hoje não precisa ser perfeito, só precisa ser começado.',
+    'A disciplina de hoje é a liberdade de amanhã.',
+    'Cada tarefa riscada é espaço livre na cabeça.',
+    'Melhor devagar do que parado.',
+    'Faça o difícil enquanto a energia está alta.',
+    'Feito é melhor que perfeito.',
+  ];
+  const dayNumber = (d = new Date()) => Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000);
+  const quoteOfDay = () => QUOTES[dayNumber() % QUOTES.length];
+  function nextFocusQuote() {
+    let i;
+    do { i = Math.floor(Math.random() * QUOTES.length); } while (QUOTES.length > 1 && i === state.timer.quote);
+    state.timer.quote = i;
+  }
+
   // ---------- Navegação ----------
   let currentView = 'hoje';
   function show(view) {
@@ -118,6 +149,7 @@
       if (next) summary += ` A próxima é <strong>${esc(next.title)}</strong> às <span class="tnum">${next.time}</span>.`;
     }
     $('#hoje-summary').innerHTML = summary;
+    $('#hoje-quote').textContent = quoteOfDay();
 
     // Régua
     const tl = $('#timeline');
@@ -440,7 +472,7 @@
     if (T.cycleDay !== today) { T.cycle = 0; T.cycleDay = today; }
     T.running = true;
     T.endAt = Date.now() + T.remaining * 1000;
-    if (!T.startedAt) T.startedAt = new Date().toISOString();
+    if (!T.startedAt) { T.startedAt = new Date().toISOString(); if (T.mode === 'focus') nextFocusQuote(); }
     if (T.mode === 'focus') askNotifyPermission();
     save();
     ensureTick();
@@ -541,6 +573,8 @@
     if (T.mode === 'focus') label = T.running ? (T.task ? T.task : 'Focando') : (started ? 'Pausado' : 'Pronto para focar');
     else label = T.running ? 'Respire, levante, beba água' : (started ? 'Pausa pausada' : 'Hora de descansar');
     $('#timer-label').textContent = label;
+    if (T.quote === undefined || T.quote === null || !QUOTES[T.quote]) nextFocusQuote();
+    $('#focus-quote').textContent = QUOTES[T.quote];
     const main = $('#timer-main');
     main.textContent = T.running ? 'Pausar' : started ? 'Continuar' : (isBreak ? 'Começar pausa' : 'Começar');
     $('#timer-skip').hidden = !started;
@@ -596,6 +630,7 @@
     renderTimer();
   });
   $('#timer-reset').addEventListener('click', () => setMode(T.mode));
+  $('#focus-quote').addEventListener('click', () => { nextFocusQuote(); save(); renderTimer(); });
   document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.mode === T.mode) return;
     setMode(b.dataset.mode);
@@ -712,6 +747,7 @@
       if (a === 'new') openForm();
       else if (a === 'enable-notify') askNotifyPermission();
       else if (a === 'export') exportData();
+      else if (a === 'pick-bg') openBgPicker();
     }
   });
   document.addEventListener('change', (e) => {
@@ -749,6 +785,27 @@
     if (state.timer.running) ensureTick();
     render();
   });
+
+  // Escolher fundo
+  const bgDlg = $('#bg-dialog');
+  function renderBgOptions() {
+    const cur = window.MeuDiaBg ? window.MeuDiaBg.current() : 'estrelas';
+    $('#bg-options').innerHTML = (window.MeuDiaBg ? window.MeuDiaBg.scenes : []).map((b) => `
+      <button class="bg-option" role="radio" aria-checked="${b.id === cur}" data-bg="${b.id}">
+        <span class="bg-swatch" style="background:${b.preview}"></span>
+        <span>${esc(b.name)}</span>
+      </button>`).join('');
+  }
+  function openBgPicker() { renderBgOptions(); bgDlg.showModal(); }
+  $('#bg-options').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-bg]');
+    if (!b || !window.MeuDiaBg) return;
+    window.MeuDiaBg.set(b.dataset.bg);
+    renderBgOptions();
+    $(`[data-bg="${b.dataset.bg}"]`).focus();
+  });
+  $('#bg-close').addEventListener('click', () => bgDlg.close());
+  bgDlg.addEventListener('click', (e) => { if (e.target === bgDlg) bgDlg.close(); });
 
   // Menu lateral: esconder e mostrar (fica lembrado)
   const railBtn = $('#rail-toggle');
