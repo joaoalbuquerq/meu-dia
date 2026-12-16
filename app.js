@@ -750,6 +750,21 @@
     render();
   });
 
+  // Menu lateral: esconder e mostrar (fica lembrado)
+  const railBtn = $('#rail-toggle');
+  function syncRailBtn() {
+    const collapsed = document.documentElement.classList.contains('rail-collapsed');
+    railBtn.setAttribute('aria-expanded', String(!collapsed));
+    railBtn.setAttribute('aria-label', collapsed ? 'Mostrar menu' : 'Esconder menu');
+    railBtn.title = railBtn.getAttribute('aria-label');
+  }
+  railBtn.addEventListener('click', () => {
+    const collapsed = document.documentElement.classList.toggle('rail-collapsed');
+    try { localStorage.setItem('meu-dia.rail', collapsed ? 'collapsed' : 'open'); } catch (e) { /* sem storage */ }
+    syncRailBtn();
+  });
+  syncRailBtn();
+
   // Início
   const initial = location.hash.slice(1);
   show(['hoje', 'foco', 'proximos', 'feito'].includes(initial) ? initial : 'hoje');
