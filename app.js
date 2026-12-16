@@ -14,10 +14,15 @@
       const s = JSON.parse(localStorage.getItem(KEY));
       if (s && Array.isArray(s.items) && Array.isArray(s.log)) {
         s.notified = s.notified || {};
-        return s;
+        return withDefaults(s);
       }
     } catch (e) { /* dados inválidos: começa do zero */ }
-    return { items: [], log: [], notified: {} };
+    return withDefaults({ items: [], log: [], notified: {} });
+  }
+  function withDefaults(s) {
+    s.settings = Object.assign({ focus: 25, short: 5, long: 15, every: 4, autoBreak: true, autoFocus: false, sound: true }, s.settings || {});
+    s.timer = Object.assign({ mode: 'focus', remaining: s.settings.focus * 60, running: false, endAt: null, startedAt: null, task: '', cycle: 0, cycleDay: null }, s.timer || {});
+    return s;
   }
   function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -159,10 +164,12 @@
     // Feito hoje
     const logToday = state.log.filter((l) => ymd(new Date(l.at)) === today).sort((a, b) => b.at.localeCompare(a.at));
     $('#done-today').innerHTML = logToday.length
-      ? logToday.map((l) => `<li><span class="t">${hm(new Date(l.at))}</span><span class="what">${esc(l.title)}</span></li>`).join('')
+      ? logToday.map((l) => `<li><span class="t">${hm(new Date(l.at))}</span><span class="what">${esc(l.title)}${l.kind === 'focus' ? `<small>${l.minutes} min de foco</small>` : ''}</span></li>`).join('')
       : '<li class="muted">Quando você marcar algo como feito, aparece aqui.</li>';
 
     updateNotifyHint();
+    renderSky(now);
+    renderTimer();
   }
 
   // ---------- Render: Próximos ----------
@@ -208,7 +215,7 @@
       const sub = ['Hoje', 'Ontem'].includes(label) ? fmtDate.format(d) : fmtShort.format(d);
       html += `<section class="day-group"><h2><span>${label}, ${sub}</span><span class="count">${list.length} ${list.length === 1 ? 'feita' : 'feitas'}</span></h2><ul class="log-list">`;
       html += list.map((l) => `<li><span class="t">${hm(new Date(l.at))}</span>
-        <span class="what">${esc(l.title)}${l.itemId ? '<small>da agenda</small>' : ''}</span>
+        <span class="what">${esc(l.title)}${l.itemId ? '<small>da agenda</small>' : l.kind === 'focus' ? `<small>${l.minutes} min de foco</small>` : ''}</span>
         <button class="del" data-del-log="${l.id}" aria-label="Apagar registro ${esc(l.title)}">${ICON_X}</button></li>`).join('');
       html += '</ul></section>';
     }
@@ -217,6 +224,7 @@
 
   function render() {
     if (currentView === 'hoje') renderHoje();
+    else if (currentView === 'foco') renderFoco();
     else if (currentView === 'proximos') renderProximos();
     else renderFeito();
   }
@@ -397,11 +405,252 @@
     toast({ html: `<strong>${esc(item.title)}</strong>${esc(when)}` }, 'Feito', () => toggleDone(item.id, ds), 'alert');
     if (navigator.vibrate) navigator.vibrate([180, 80, 180]);
 
-    if (notifySupported() && Notification.permission === 'granted') {
-      const opts = { body: when, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: `${item.id}|${ds}`, renotify: true };
-      if (swReg && swReg.showNotification) swReg.showNotification(item.title, opts).catch(() => {});
-      else { try { new Notification(item.title, opts); } catch (e) { /* sem suporte */ } }
+    systemNotify(item.title, when, `${item.id}|${ds}`);
+  }
+
+  function systemNotify(title, body, tag) {
+    if (!(notifySupported() && Notification.permission === 'granted')) return;
+    const opts = { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag, renotify: true };
+    if (swReg && swReg.showNotification) swReg.showNotification(title, opts).catch(() => {});
+    else { try { new Notification(title, opts); } catch (e) { /* sem suporte */ } }
+  }
+
+  // ---------- Foco (pomodoro) ----------
+  const MODE_LABEL = { focus: 'Foco', short: 'Pausa curta', long: 'Pausa longa' };
+  const S = state.settings;
+  const T = state.timer;
+  const modeSeconds = (m) => Math.round((m === 'focus' ? S.focus : m === 'short' ? S.short : S.long) * 60);
+  const remainingSec = () => (T.running ? Math.max(0, Math.ceil((T.endAt - Date.now()) / 1000)) : T.remaining);
+  const mmss = (sec) => `${pad(Math.floor(sec / 60))}:${pad(sec % 60)}`;
+  let tickHandle = null;
+  let audioCtx = null;
+
+  function setMode(mode, { keepRunning = false } = {}) {
+    T.mode = mode;
+    T.remaining = modeSeconds(mode);
+    T.running = false;
+    T.endAt = null;
+    T.startedAt = null;
+    if (keepRunning) startTimer(); else { save(); renderTimer(); }
+  }
+  function startTimer() {
+    unlockAudio();
+    if (T.remaining <= 0) T.remaining = modeSeconds(T.mode);
+    const today = ymd(new Date());
+    if (T.cycleDay !== today) { T.cycle = 0; T.cycleDay = today; }
+    T.running = true;
+    T.endAt = Date.now() + T.remaining * 1000;
+    if (!T.startedAt) T.startedAt = new Date().toISOString();
+    if (T.mode === 'focus') askNotifyPermission();
+    save();
+    ensureTick();
+    renderTimer();
+  }
+  function pauseTimer() {
+    T.remaining = remainingSec();
+    T.running = false;
+    T.endAt = null;
+    save();
+    renderTimer();
+  }
+  function ensureTick() {
+    if (tickHandle) return;
+    tickHandle = setInterval(() => {
+      if (!T.running) { clearInterval(tickHandle); tickHandle = null; return; }
+      if (remainingSec() <= 0) completeSession();
+      else renderTimer();
+    }, 1000);
+  }
+
+  function completeSession(finishedAt = Date.now(), quiet = false) {
+    const mode = T.mode;
+    const fullSec = modeSeconds(mode);
+    if (mode === 'focus') {
+      const task = T.task.trim();
+      state.log.push({
+        id: uid(), kind: 'focus', minutes: Math.round(fullSec / 60),
+        title: task || 'Foco sem descrição', at: new Date(finishedAt).toISOString(),
+      });
+      T.cycle += 1;
+      const next = T.cycle % S.every === 0 ? 'long' : 'short';
+      if (!quiet) announce('Foco concluído', `${task ? task + '. ' : ''}Hora de uma ${next === 'long' ? 'pausa longa' : 'pausa curta'}.`);
+      setMode(next, { keepRunning: S.autoBreak && !quiet });
+    } else {
+      if (!quiet) announce('Pausa terminada', T.task ? `De volta para: ${T.task}` : 'Hora de voltar ao foco.');
+      setMode('focus', { keepRunning: S.autoFocus && !quiet });
     }
+    render();
+  }
+
+  function announce(title, body) {
+    toast({ html: `<strong>${esc(title)}</strong>${esc(body)}` }, null, null, 'alert');
+    if (navigator.vibrate) navigator.vibrate([250, 100, 250]);
+    if (S.sound) chime();
+    systemNotify(title, body, 'meu-dia-foco');
+  }
+
+  function unlockAudio() {
+    if (!S.sound) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) { audioCtx = null; }
+  }
+  function chime() {
+    unlockAudio();
+    if (!audioCtx) return;
+    const t0 = audioCtx.currentTime;
+    [523.25, 659.25, 783.99].forEach((f, i) => {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'sine';
+      o.frequency.value = f;
+      const s = t0 + i * 0.18;
+      g.gain.setValueAtTime(0.0001, s);
+      g.gain.exponentialRampToValueAtTime(0.25, s + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + 1.1);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(s);
+      o.stop(s + 1.2);
+    });
+  }
+
+  function renderTimer() {
+    const sec = remainingSec();
+    const total = modeSeconds(T.mode);
+    const isBreak = T.mode !== 'focus';
+    const started = T.running || sec !== total;
+
+    // título da aba mostra o tempo enquanto roda
+    document.title = T.running ? `${mmss(sec)} · ${MODE_LABEL[T.mode]}` : 'Meu dia';
+
+    // mini timer na home
+    const mini = $('#mini-timer');
+    if (mini) {
+      mini.hidden = !started;
+      mini.className = `mini-timer${T.running ? ' running' : ''}${isBreak ? ' is-break' : ''}`;
+      mini.innerHTML = `<span class="dot"></span><span class="t">${mmss(sec)}</span><span>${T.running ? '' : 'pausado · '}${isBreak ? MODE_LABEL[T.mode].toLowerCase() : (T.task ? esc(T.task) : 'foco')}</span>`;
+    }
+
+    if (currentView !== 'foco') return;
+    $('#timer-time').textContent = mmss(sec);
+    $('#dial').classList.toggle('is-break', isBreak);
+    $('#dial-fill').style.strokeDashoffset = String(Math.round((1 - sec / total) * 1000));
+    document.querySelectorAll('.mode').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mode === T.mode)));
+    let label;
+    if (T.mode === 'focus') label = T.running ? (T.task ? T.task : 'Focando') : (started ? 'Pausado' : 'Pronto para focar');
+    else label = T.running ? 'Respire, levante, beba água' : (started ? 'Pausa pausada' : 'Hora de descansar');
+    $('#timer-label').textContent = label;
+    const main = $('#timer-main');
+    main.textContent = T.running ? 'Pausar' : started ? 'Continuar' : (isBreak ? 'Começar pausa' : 'Começar');
+    $('#timer-skip').hidden = !started;
+    $('#timer-reset').hidden = !started;
+    const inCycle = T.cycle % S.every;
+    $('#cycle').innerHTML = Array.from({ length: S.every }, (_, i) => `<span class="pip${i < inCycle ? ' full' : ''}"></span>`).join('')
+      + `<span>${inCycle} de ${S.every} até a pausa longa</span>`;
+  }
+
+  function renderFoco() {
+    const today = ymd(new Date());
+    const focusToday = state.log.filter((l) => l.kind === 'focus' && ymd(new Date(l.at)) === today).sort((a, b) => b.at.localeCompare(a.at));
+    const mins = focusToday.reduce((n, l) => n + (l.minutes || 0), 0);
+    $('#foco-summary').textContent = focusToday.length
+      ? `${focusToday.length} ${focusToday.length === 1 ? 'foco' : 'focos'} hoje, ${mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60 ? (mins % 60) + ' min' : ''}` : mins + ' min'} de trabalho concentrado.`
+      : 'Escolha no que vai trabalhar e comece um foco de ' + S.focus + ' minutos.';
+    $('#focus-today').innerHTML = focusToday.length
+      ? focusToday.map((l) => `<li><span class="t">${hm(new Date(l.at))}</span><span class="what">${esc(l.title)}<small>${l.minutes} min de foco</small></span><button class="del" data-del-log="${l.id}" aria-label="Apagar registro ${esc(l.title)}">${ICON_X}</button></li>`).join('')
+      : '<li class="muted" style="display:block;border:0;color:var(--ink-3)">Cada foco concluído aparece aqui e na tela Feito.</li>';
+
+    // sugestões: pendências de hoje + tarefas já focadas
+    const sugg = new Set(itemsOn(today).filter((i) => !isDone(i, today)).map((i) => i.title));
+    state.log.filter((l) => l.kind === 'focus').slice(-20).forEach((l) => sugg.add(l.title));
+    sugg.delete('Foco sem descrição');
+    $('#focus-suggestions').innerHTML = [...sugg].map((t) => `<option value="${esc(t)}"></option>`).join('');
+    const taskInput = $('#focus-task');
+    if (document.activeElement !== taskInput) taskInput.value = T.task;
+
+    // próximo compromisso
+    const now = new Date();
+    const nowHM = hm(now);
+    const next = itemsOn(today).find((i) => i.time && i.time >= nowHM && !isDone(i, today));
+    if (next) {
+      const diff = Math.round((at(today, next.time) - now) / 60000);
+      const inTxt = diff < 1 ? 'agora' : diff < 60 ? `em ${diff} min` : `em ${Math.floor(diff / 60)} h ${diff % 60 ? diff % 60 + ' min' : ''}`.trim();
+      const fits = Math.floor(diff / (S.focus + S.short));
+      $('#focus-next').innerHTML = `<p>Próximo compromisso: <strong>${esc(next.title)}</strong> às <span class="tnum">${next.time}</span>, ${inTxt}.${diff > 0 ? ` Dá para ${fits === 0 ? 'nenhum foco completo antes dele' : fits === 1 ? 'mais 1 foco antes dele' : `mais ${fits} focos antes dele`}.` : ''}</p>`;
+    } else {
+      $('#focus-next').innerHTML = '<p>Nenhum compromisso pela frente hoje. Tempo livre para focar.</p>';
+    }
+
+    // configurações
+    $('#s-focus').value = S.focus; $('#s-short').value = S.short; $('#s-long').value = S.long;
+    $('#s-every').value = String(S.every);
+    $('#s-auto-break').checked = S.autoBreak; $('#s-auto-focus').checked = S.autoFocus; $('#s-sound').checked = S.sound;
+    renderTimer();
+  }
+
+  $('#timer-main').addEventListener('click', () => (T.running ? pauseTimer() : startTimer()));
+  $('#timer-skip').addEventListener('click', () => {
+    if (T.mode === 'focus') { setMode(T.cycle % S.every === S.every - 1 ? 'long' : 'short'); T.cycle += 1; save(); }
+    else setMode('focus');
+    renderTimer();
+  });
+  $('#timer-reset').addEventListener('click', () => setMode(T.mode));
+  document.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.mode === T.mode) return;
+    setMode(b.dataset.mode);
+  }));
+  $('#focus-task').addEventListener('input', (e) => { T.task = e.target.value; save(); renderTimer(); });
+  const numSetting = (id, key, min, max) => $(id).addEventListener('change', (e) => {
+    const v = Math.min(max, Math.max(min, parseInt(e.target.value, 10) || S[key]));
+    S[key] = v; e.target.value = v;
+    if (!T.running && (T.startedAt === null)) T.remaining = modeSeconds(T.mode);
+    save(); renderFoco();
+  });
+  numSetting('#s-focus', 'focus', 1, 120);
+  numSetting('#s-short', 'short', 1, 60);
+  numSetting('#s-long', 'long', 1, 60);
+  $('#s-every').addEventListener('change', (e) => { S.every = Number(e.target.value); save(); renderTimer(); });
+  $('#s-auto-break').addEventListener('change', (e) => { S.autoBreak = e.target.checked; save(); });
+  $('#s-auto-focus').addEventListener('change', (e) => { S.autoFocus = e.target.checked; save(); });
+  $('#s-sound').addEventListener('change', (e) => { S.sound = e.target.checked; save(); if (S.sound) chime(); });
+
+  // Se a sessão terminou com o app fechado, registra sem tocar alarme
+  function resumeTimer() {
+    if (T.running && T.endAt <= Date.now()) completeSession(T.endAt, true);
+    else if (T.running) ensureTick();
+  }
+
+  // ---------- Arte: o céu do dia ----------
+  function renderSky(now = new Date()) {
+    const el = $('#sky');
+    if (!el) return;
+    const h = now.getHours() + now.getMinutes() / 60;
+    const isDay = h >= 6 && h < 18;
+    const p = isDay ? (h - 6) / 12 : ((h - 18 + 24) % 24) / 12;
+    const q = 0.1 + 0.8 * p; // mantém o sol e a lua acima das colinas
+    const cx = 200 - 160 * Math.cos(Math.PI * q);
+    const cy = 180 - 140 * Math.sin(Math.PI * q);
+    let top, bottom, phase;
+    if (h < 5 || h >= 20) { top = '#430b57'; bottom = '#8d31b0'; phase = 'night'; }
+    else if (h < 8 || h >= 17) { top = '#8d31b0'; bottom = '#eec5fd'; phase = 'dusk'; }
+    else { top = '#eec5fd'; bottom = '#FFF7FF'; phase = 'day'; }
+    const stars = phase === 'day' ? '' : [[40, 40], [92, 70], [150, 28], [228, 52], [300, 30], [352, 74], [270, 96], [120, 110], [330, 128], [60, 120]]
+      .map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${i % 3 === 0 ? 2.2 : 1.4}" fill="#fff" opacity="${phase === 'night' ? 0.9 : 0.45}"/>`).join('');
+    const body = isDay
+      ? `<circle cx="${cx}" cy="${cy}" r="34" fill="#fff" opacity=".35"/><circle cx="${cx}" cy="${cy}" r="22" fill="${phase === 'day' ? '#fff' : '#FCEBFF'}"/>`
+      : `<mask id="moon-cut"><rect width="400" height="230" fill="#fff"/><circle cx="${cx + 9}" cy="${cy - 6}" r="17" fill="#000"/></mask>
+         <circle cx="${cx}" cy="${cy}" r="30" fill="#eec5fd" opacity=".18"/><circle cx="${cx}" cy="${cy}" r="18" fill="#eec5fd" mask="url(#moon-cut)"/>`;
+    el.innerHTML = `<svg viewBox="0 0 400 230" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${isDay ? 'Sol' : 'Lua'} no céu às ${hm(now)}">
+      <defs><linearGradient id="sky-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient></defs>
+      <rect width="400" height="230" fill="url(#sky-g)"/>
+      ${stars}
+      <path d="M40 180 A160 140 0 0 1 360 180" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="1.5" stroke-dasharray="2 7" stroke-linecap="round"/>
+      ${body}
+      <path d="M0 170 C60 140 120 150 170 165 S280 135 400 150 V230 H0Z" fill="#c47fe3"/>
+      <path d="M0 192 C70 170 130 182 200 196 S320 172 400 186 V230 H0Z" fill="#8d31b0"/>
+      <path d="M0 212 C80 200 160 214 240 208 S350 198 400 206 V230 H0Z" fill="#430b57"/>
+    </svg>`;
   }
 
   // ---------- Backup ----------
@@ -484,7 +733,7 @@
     const m = hm(new Date());
     if (m !== lastMinute) {
       lastMinute = m;
-      if (currentView === 'hoje' && !dlg.open) renderHoje();
+      if (!dlg.open && (currentView === 'hoje' || currentView === 'foco')) render();
     }
     checkReminders();
   }, 5000);
@@ -492,11 +741,18 @@
     if (!document.hidden) { checkReminders(); if (!dlg.open) render(); }
   });
   window.addEventListener('storage', (e) => {
-    if (e.key === KEY) { Object.assign(state, load()); render(); }
+    if (e.key !== KEY) return;
+    const fresh = load();
+    state.items = fresh.items; state.log = fresh.log; state.notified = fresh.notified;
+    Object.assign(state.settings, fresh.settings);
+    Object.assign(state.timer, fresh.timer);
+    if (state.timer.running) ensureTick();
+    render();
   });
 
   // Início
   const initial = location.hash.slice(1);
-  show(['hoje', 'proximos', 'feito'].includes(initial) ? initial : 'hoje');
+  show(['hoje', 'foco', 'proximos', 'feito'].includes(initial) ? initial : 'hoje');
   checkReminders();
+  resumeTimer();
 })();

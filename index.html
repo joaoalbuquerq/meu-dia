@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Meu dia</title>
   <meta name="description" content="Compromissos do dia, lembretes e o que você já fez.">
-  <meta name="theme-color" content="#F2F4EF" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#16201E" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#FBF7FC" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1C0725" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -26,6 +26,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
         <span>Hoje</span>
       </button>
+      <button class="tab" data-view="foco">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13h3M9.5 3.5h5"/></svg>
+        <span>Foco</span>
+      </button>
       <button class="tab" data-view="proximos">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg>
         <span>Próximos</span>
@@ -44,10 +48,14 @@
       <!-- HOJE -->
       <section class="view" id="view-hoje" aria-labelledby="hoje-title">
         <header class="day-head">
-          <p class="weekday" id="hoje-weekday"></p>
-          <h1 id="hoje-title" class="clock"><span id="clock-time"></span></h1>
-          <p class="date-line" id="hoje-date"></p>
-          <p class="summary" id="hoje-summary"></p>
+          <div class="day-text">
+            <p class="weekday" id="hoje-weekday"></p>
+            <h1 id="hoje-title" class="clock"><span id="clock-time"></span></h1>
+            <p class="date-line" id="hoje-date"></p>
+            <p class="summary" id="hoje-summary"></p>
+            <button class="mini-timer" id="mini-timer" data-view="foco" hidden></button>
+          </div>
+          <div class="sky" id="sky" aria-hidden="true"></div>
         </header>
 
         <div class="notify-hint" id="notify-hint" hidden>
@@ -67,6 +75,65 @@
             <h2 class="section-title" id="done-today-title">Feito hoje</h2>
             <ul class="log-list" id="done-today"></ul>
           </aside>
+        </div>
+      </section>
+
+      <!-- FOCO -->
+      <section class="view" id="view-foco" aria-labelledby="foco-title" hidden>
+        <header class="page-head">
+          <h1 id="foco-title">Foco</h1>
+          <p class="summary" id="foco-summary"></p>
+        </header>
+        <div class="focus-grid">
+          <div class="timer-col">
+            <div class="modes" role="tablist" aria-label="Tipo de sessão">
+              <button role="tab" class="mode" data-mode="focus">Foco</button>
+              <button role="tab" class="mode" data-mode="short">Pausa curta</button>
+              <button role="tab" class="mode" data-mode="long">Pausa longa</button>
+            </div>
+            <div class="dial" id="dial">
+              <svg viewBox="0 0 200 200" aria-hidden="true">
+                <circle class="dial-track" cx="100" cy="100" r="88"/>
+                <circle class="dial-fill" id="dial-fill" cx="100" cy="100" r="88" pathLength="1000"/>
+              </svg>
+              <div class="dial-center">
+                <p class="dial-time" id="timer-time" role="timer" aria-live="off">25:00</p>
+                <p class="dial-label" id="timer-label">Pronto para focar</p>
+              </div>
+            </div>
+            <div class="timer-actions">
+              <button class="btn btn-big" id="timer-main">Começar</button>
+              <button class="btn btn-quiet" id="timer-skip" hidden>Pular</button>
+              <button class="btn btn-quiet" id="timer-reset" hidden>Zerar</button>
+            </div>
+            <div class="cycle" id="cycle" aria-label="Ciclo de focos"></div>
+          </div>
+
+          <div class="focus-side">
+            <div class="field">
+              <label for="focus-task">No que você está trabalhando?</label>
+              <input id="focus-task" type="text" list="focus-suggestions" maxlength="120" placeholder="Ex.: Estudar inglês, Relatório mensal">
+              <datalist id="focus-suggestions"></datalist>
+            </div>
+            <div class="focus-next" id="focus-next"></div>
+            <div>
+              <h2 class="section-title">Focos de hoje</h2>
+              <ul class="log-list" id="focus-today"></ul>
+            </div>
+            <details class="timer-settings">
+              <summary>Ajustar tempos</summary>
+              <div class="field-row three">
+                <div class="field"><label for="s-focus">Foco (min)</label><input id="s-focus" type="number" min="1" max="120" inputmode="numeric"></div>
+                <div class="field"><label for="s-short">Pausa curta</label><input id="s-short" type="number" min="1" max="60" inputmode="numeric"></div>
+                <div class="field"><label for="s-long">Pausa longa</label><input id="s-long" type="number" min="1" max="60" inputmode="numeric"></div>
+              </div>
+              <div class="field"><label for="s-every">Pausa longa a cada</label>
+                <select id="s-every"><option value="2">2 focos</option><option value="3">3 focos</option><option value="4">4 focos</option><option value="5">5 focos</option><option value="6">6 focos</option></select></div>
+              <label class="switch"><input type="checkbox" id="s-auto-break"> Começar a pausa sozinho</label>
+              <label class="switch"><input type="checkbox" id="s-auto-focus"> Começar o próximo foco sozinho</label>
+              <label class="switch"><input type="checkbox" id="s-sound"> Tocar som ao terminar</label>
+            </details>
+          </div>
         </div>
       </section>
 

@@ -11,7 +11,8 @@ Site estático (HTML, CSS e JS puros), funciona no PC e no celular e pode ser in
 
 ## Como funciona
 
-- **Hoje**: relógio, compromissos do dia em ordem de horário com a linha do "agora", itens sem horário e o que já foi feito hoje.
+- **Hoje**: céu ilustrado que acompanha a hora do dia (sol e lua), relógio, timer de foco em andamento, compromissos do dia em ordem de horário com a linha do "agora", itens sem horário e o que já foi feito hoje.
+- **Foco**: timer pomodoro (25/5/15 min, pausa longa a cada 4 focos, tudo ajustável). Você diz no que está trabalhando, cada foco concluído vai para a lista Feito, e o app mostra quantos focos cabem antes do próximo compromisso.
 - **Próximos**: lista dos próximos 14 dias (não é um calendário).
 - **Feito**: tudo que você marcou como feito, mais atividades avulsas que você registrar, agrupado por dia.
 - Compromissos podem repetir todo dia, em dias úteis ou toda semana.
