@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Meu dia</title>
+  <meta name="description" content="Compromissos do dia, lembretes e o que você já fez.">
+  <meta name="theme-color" content="#F2F4EF" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#16201E" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <nav class="rail" aria-label="Seções">
+      <div class="brand" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="28" height="28"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M16 8v8l5 3" fill="none" stroke="var(--now)" stroke-width="2.5" stroke-linecap="round"/></svg>
+        <span>Meu dia</span>
+      </div>
+      <button class="tab" data-view="hoje" aria-current="page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+        <span>Hoje</span>
+      </button>
+      <button class="tab" data-view="proximos">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg>
+        <span>Próximos</span>
+      </button>
+      <button class="tab" data-view="feito">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5l4.5 4.5L19.5 6.5"/></svg>
+        <span>Feito</span>
+      </button>
+      <button class="new-btn" data-action="new">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        <span>Novo compromisso</span>
+      </button>
+    </nav>
+
+    <main id="main">
+      <!-- HOJE -->
+      <section class="view" id="view-hoje" aria-labelledby="hoje-title">
+        <header class="day-head">
+          <p class="weekday" id="hoje-weekday"></p>
+          <h1 id="hoje-title" class="clock"><span id="clock-time"></span></h1>
+          <p class="date-line" id="hoje-date"></p>
+          <p class="summary" id="hoje-summary"></p>
+        </header>
+
+        <div class="notify-hint" id="notify-hint" hidden>
+          <p>Ative as notificações para ser avisado no horário dos seus lembretes.</p>
+          <button class="btn btn-quiet" data-action="enable-notify">Ativar notificações</button>
+        </div>
+
+        <div class="hoje-grid">
+          <div>
+            <ol class="timeline" id="timeline" aria-label="Compromissos de hoje"></ol>
+            <div class="untimed" id="untimed-wrap" hidden>
+              <h2 class="section-title">Sem horário</h2>
+              <ul class="plain-list" id="untimed"></ul>
+            </div>
+          </div>
+          <aside class="done-today" aria-labelledby="done-today-title">
+            <h2 class="section-title" id="done-today-title">Feito hoje</h2>
+            <ul class="log-list" id="done-today"></ul>
+          </aside>
+        </div>
+      </section>
+
+      <!-- PRÓXIMOS -->
+      <section class="view" id="view-proximos" aria-labelledby="prox-title" hidden>
+        <header class="page-head">
+          <h1 id="prox-title">Próximos dias</h1>
+          <p class="summary">O que vem pela frente nos próximos 14 dias.</p>
+        </header>
+        <div id="upcoming"></div>
+      </section>
+
+      <!-- FEITO -->
+      <section class="view" id="view-feito" aria-labelledby="feito-title" hidden>
+        <header class="page-head">
+          <h1 id="feito-title">O que eu fiz</h1>
+          <p class="summary" id="feito-summary"></p>
+        </header>
+        <form class="log-form" id="log-form" autocomplete="off">
+          <label for="log-input" class="sr-only">Registrar uma atividade</label>
+          <input id="log-input" name="log" type="text" placeholder="Registrar algo que você fez…" maxlength="140" required>
+          <button class="btn" type="submit">Registrar</button>
+        </form>
+        <div id="log-days"></div>
+        <footer class="backup">
+          <p>Seus dados ficam só neste navegador. Faça um backup para levar para outro aparelho.</p>
+          <div class="backup-actions">
+            <button class="btn btn-quiet" data-action="export">Exportar backup</button>
+            <label class="btn btn-quiet file-btn">Importar backup
+              <input type="file" accept="application/json,.json" id="import-file">
+            </label>
+          </div>
+        </footer>
+      </section>
+    </main>
+  </div>
+
+  <button class="fab" data-action="new" aria-label="Novo compromisso">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+
+  <!-- Formulário -->
+  <dialog id="item-dialog" aria-labelledby="dialog-title">
+    <form method="dialog" id="item-form" autocomplete="off">
+      <h2 id="dialog-title">Novo compromisso</h2>
+      <div class="field">
+        <label for="f-title">O que é</label>
+        <input id="f-title" name="title" type="text" required maxlength="120" placeholder="Ex.: Dentista, Reunião com a equipe">
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="f-date">Dia</label>
+          <input id="f-date" name="date" type="date" required>
+        </div>
+        <div class="field">
+          <label for="f-time">Horário</label>
+          <input id="f-time" name="time" type="time">
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="f-remind">Me avisar</label>
+          <select id="f-remind" name="remind">
+            <option value="">Sem aviso</option>
+            <option value="0">Na hora</option>
+            <option value="5">5 min antes</option>
+            <option value="10">10 min antes</option>
+            <option value="15">15 min antes</option>
+            <option value="30">30 min antes</option>
+            <option value="60">1 hora antes</option>
+            <option value="1440">1 dia antes</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="f-repeat">Repetir</label>
+          <select id="f-repeat" name="repeat">
+            <option value="none">Não repete</option>
+            <option value="daily">Todo dia</option>
+            <option value="weekdays">Dias úteis</option>
+            <option value="weekly">Toda semana</option>
+          </select>
+        </div>
+      </div>
+      <p class="field-hint" id="remind-hint" hidden>Para receber aviso, escolha um horário.</p>
+      <div class="field">
+        <label for="f-note">Observação <span class="optional">(opcional)</span></label>
+        <textarea id="f-note" name="note" rows="2" maxlength="300"></textarea>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-danger" id="f-delete" hidden>Excluir</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-quiet" id="f-cancel">Cancelar</button>
+        <button type="submit" class="btn" id="f-save">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
